@@ -1,0 +1,28 @@
+--- a/drivers/net/usb/qmi_wwan.c
++++ b/drivers/net/usb/qmi_wwan.c
+@@ -78,6 +78,26 @@ static int qmi_wwan_bind(struct usbnet *dev, struct usb_interface *intf)
+ 	info->control = intf;
+ 	info->data = intf;
+ 
++	/* Enhanced settings for Quectel 5G modems (RM551E-GL, RM520N) */
++	if (dev->udev->descriptor.idVendor == cpu_to_le16(0x2c7c)) {
++		u16 product_id = le16_to_cpu(dev->udev->descriptor.idProduct);
++		switch (product_id) {
++		case 0x0801:  /* RM551E-GL / RM520N */
++		case 0x0900:  /* RM520N RNDIS mode */
++		case 0x0901:  /* RM520N NCM mode */
++			/* Increase hard MTU for 5G aggregated throughput */
++			dev->hard_mtu = 32768;
++			/* Enable scatter-gather and TSO for better performance */
++			dev->net->features |= NETIF_F_SG | NETIF_F_TSO | NETIF_F_TSO6;
++			/* Enable TX/RX hardware checksumming */
++			dev->net->features |= NETIF_F_IP_CSUM | NETIF_F_IPV6_CSUM;
++			dev->net->features |= NETIF_F_RXCSUM;
++			dev->net->hw_features |= dev->net->features;
++			break;
++		}
++	}
++
+ 	/* and a number of CDC descriptors */
+ 	cdc_parse_cdc_header(&hdr, intf, buf, len);
+ 	cdc_union = hdr.usb_cdc_union_desc;
