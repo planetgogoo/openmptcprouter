@@ -2,6 +2,7 @@
 #
 # Copyright (C) 2017 OVH OverTheBox
 # Copyright (C) 2017-2025 Ycarus (Yannick Chabanois) <ycarus@zugaina.org> for OpenMPTCProuter project
+# Copyright (C) 2025 spotty118 - OpenMPTCProuter Optimized fork
 #
 # This is free software, licensed under the GNU General Public License v3.
 # See /LICENSE for more information.
@@ -32,24 +33,19 @@ OMR_PORT=${OMR_PORT:-80}
 OMR_KEEPBIN=${OMR_KEEPBIN:-no}
 OMR_IMG=${OMR_IMG:-yes}
 OMR_LOG=${OMR_LOG:-no}
-#OMR_UEFI=${OMR_UEFI:-yes}
 OMR_PACKAGES=${OMR_PACKAGES:-full}
 OMR_ALL_PACKAGES=${OMR_ALL_PACKAGES:-no}
 OMR_TARGET=${OMR_TARGET:-x86_64}
 OMR_TARGET_CONFIG="config-$OMR_TARGET"
 UPSTREAM=${UPSTREAM:-no}
-#SYSLOG=${SYSLOG:-busybox-syslogd}
-#SYSLOG=${SYSLOG:-syslog-ng}
 SYSLOG=${SYSLOG:-logd}
 OMR_KERNEL=${OMR_KERNEL:-5.4}
 SHORTCUT_FE=${SHORTCUT_FE:-no}
 DISABLE_FAILSAFE=${DISABLE_FAILSAFE:-no}
-#OMR_RELEASE=${OMR_RELEASE:-$(git describe --tags `git rev-list --tags --max-count=1` | sed 's/^\([0-9.]*\).*/\1/')}
-#OMR_RELEASE=${OMR_RELEASE:-$(git tag --sort=committerdate | tail -1)}
-OMR_RELEASE=${OMR_RELEASE:-$(git describe --tags `git rev-list --tags --max-count=1` | tail -1)}
+OMR_RELEASE=${OMR_RELEASE:-$(git describe --tags "$(git rev-list --tags --max-count=1 2>/dev/null)" 2>/dev/null | tail -1)}
 OMR_REPO=${OMR_REPO:-http://$OMR_HOST:$OMR_PORT/release/$OMR_RELEASE-$OMR_KERNEL/$OMR_TARGET}
 
-OMR_FEED_URL="${OMR_FEED_URL:-https://github.com/ysurac/openmptcprouter-feeds}"
+OMR_FEED_URL="${OMR_FEED_URL:-https://github.com/spotty118/openmptcprouter-feeds}"
 OMR_FEED_SRC="${OMR_FEED_SRC:-develop}"
 
 CUSTOM_FEED_URL="${CUSTOM_FEED_URL}"
@@ -59,6 +55,35 @@ OMR_OPENWRT=${OMR_OPENWRT:-default}
 OMR_OPENWRT_GIT=${OMR_OPENWRT_GIT:-https://github.com}
 OMR_FORCE_DSA=${OMR_FORCE_DSA:-0}
 
+# Validate required dependencies
+echo "Validating build dependencies..."
+MISSING_DEPS=""
+for tool in git curl patch sed make gcc g++ python3; do
+	if ! command -v "$tool" >/dev/null 2>&1; then
+		MISSING_DEPS="$MISSING_DEPS $tool"
+	fi
+done
+if [ -n "$MISSING_DEPS" ]; then
+	echo "ERROR: Missing required dependencies:$MISSING_DEPS"
+	echo "Please install them before running this script."
+	exit 1
+fi
+echo "✓ All required dependencies found"
+
+# Validate available disk space (require at least 30GB free)
+echo "Checking available disk space..."
+AVAILABLE_KB=$(df . | tail -1 | awk '{print $4}')
+REQUIRED_KB=$((30 * 1024 * 1024))  # 30GB in KB
+if [ "$AVAILABLE_KB" -lt "$REQUIRED_KB" ]; then
+	AVAILABLE_GB=$((AVAILABLE_KB / 1024 / 1024))
+	echo "ERROR: Insufficient disk space"
+	echo "  Available: ${AVAILABLE_GB}GB"
+	echo "  Required:  30GB minimum"
+	echo "Please free up disk space before building."
+	exit 1
+fi
+AVAILABLE_GB=$((AVAILABLE_KB / 1024 / 1024))
+echo "✓ Sufficient disk space available: ${AVAILABLE_GB}GB"
 
 if [ "$OMR_KERNEL" = "5.4" ] && [ "$OMR_TARGET" = "rutx12" ]; then
 	OMR_TARGET_CONFIG="config-rutx"
@@ -66,7 +91,7 @@ fi
 
 if [ ! -f "$OMR_TARGET_CONFIG" ]; then
 	echo "Target $OMR_TARGET not found !"
-	#exit 1
+	exit 1
 fi
 
 if [ "$OMR_TARGET" = "rpi4" ]; then
@@ -96,24 +121,25 @@ if [ "$ONLY_PREPARE" != "yes" ]; then
 	if [ "$OMR_OPENWRT" = "default" ]; then
 		if [ "$OMR_KERNEL" = "5.4" ]; then
 			# Use OpenWrt 21.02 for 5.4 kernel
-			_get_repo "$OMR_TARGET/${OMR_KERNEL}/source" ${OMR_OPENWRT_GIT}/openwrt/openwrt "170d9e447df0f52882a8b7a61bf940b062b2cacc"
-			_get_repo feeds/${OMR_KERNEL}/packages ${OMR_OPENWRT_GIT}/openwrt/packages "b3a6bb839059546a52df00af3e1aa97dba75de22"
+			_get_repo "$OMR_TARGET/${OMR_KERNEL}/source" ${OMR_OPENWRT_GIT}/openwrt/openwrt "78e4cffcd882389cb8f0bf818303f85f8d1e9c8e"
+			_get_repo feeds/${OMR_KERNEL}/packages ${OMR_OPENWRT_GIT}/openwrt/packages "1be343f776e7b035b20357fa7e8dcd14c6e4fb61"
 			_get_repo feeds/${OMR_KERNEL}/luci ${OMR_OPENWRT_GIT}/openwrt/luci "e4c46338b196e486a88b1a75b78e283708c82bc4"
 		elif [ "$OMR_KERNEL" = "6.1" ]; then
-			_get_repo "$OMR_TARGET/${OMR_KERNEL}/source" ${OMR_OPENWRT_GIT}/openwrt/openwrt "acf40c022e3d8949c7bb1f9c5212eb91512ae8a9"
-			_get_repo feeds/${OMR_KERNEL}/packages ${OMR_OPENWRT_GIT}/openwrt/packages "3ee7b46610e9dbd8fd2bba87bd06024cd0d9c08f"
-			_get_repo feeds/${OMR_KERNEL}/luci ${OMR_OPENWRT_GIT}/openwrt/luci "ddda66aa8caa5e929cf7a542a79e2c3ce69eb66c"
+			_get_repo "$OMR_TARGET/${OMR_KERNEL}/source" ${OMR_OPENWRT_GIT}/openwrt/openwrt "fd7b88447c4a001ae16b5ac4e7d0b595bbfb615e"
+			_get_repo feeds/${OMR_KERNEL}/packages ${OMR_OPENWRT_GIT}/openwrt/packages "a2d56138801afc982b831298f2f4de0daaf04b4f"
+			_get_repo feeds/${OMR_KERNEL}/luci ${OMR_OPENWRT_GIT}/openwrt/luci "7ce34fe1a53db10bb9dd0223467f5bb71a29a659"
 		elif [ "$OMR_KERNEL" = "6.6" ] || [ "$OMR_KERNEL" = "6.10" ] || [ "$OMR_KERNEL" = "6.11" ]; then
-			# Use OpenWRT 24.10 for 6.6 kernel
-			_get_repo "$OMR_TARGET/${OMR_KERNEL}/source" ${OMR_OPENWRT_GIT}/openwrt/openwrt "0b392b925fa16c40dccc487753a4412bd054cd63"
-			_get_repo feeds/${OMR_KERNEL}/packages ${OMR_OPENWRT_GIT}/openwrt/packages "234806df39e38734ce5a3dfe0d94f8811cb57440"
-			_get_repo feeds/${OMR_KERNEL}/luci ${OMR_OPENWRT_GIT}/openwrt/luci "be769afc62310631509826e41863ec7a71e764a4"
-			_get_repo feeds/${OMR_KERNEL}/routing ${OMR_OPENWRT_GIT}/openwrt/routing "f2ee837d3714f86e9d636302e9f69612c71029cb"
+			# Use OpenWRT 24.10 for 6.6 kernel - Updated to latest stable
+			_get_repo "$OMR_TARGET/${OMR_KERNEL}/source" ${OMR_OPENWRT_GIT}/openwrt/openwrt "4d1c1d775468c1dc60a8e6e0dd6e1364176c03ae"
+			_get_repo feeds/${OMR_KERNEL}/packages ${OMR_OPENWRT_GIT}/openwrt/packages "e61d672e7684fa1e0450a2f7516c69e30fd9b737"
+			_get_repo feeds/${OMR_KERNEL}/luci ${OMR_OPENWRT_GIT}/openwrt/luci "76ce5ef526422847b8f21b6d3f7b70f72a8a3e58"
+			_get_repo feeds/${OMR_KERNEL}/routing ${OMR_OPENWRT_GIT}/openwrt/routing "3eb59e9471858c83891979793f1dd29cca156919"
 		elif [ "$OMR_KERNEL" = "6.12" ] || [ "$OMR_KERNEL" = "6.17" ]; then
-			_get_repo "$OMR_TARGET/${OMR_KERNEL}/source" ${OMR_OPENWRT_GIT}/openwrt/openwrt "3570dee5f0409cc8bab6a95d716a76112106307e"
-			_get_repo feeds/${OMR_KERNEL}/packages ${OMR_OPENWRT_GIT}/openwrt/packages "1a466498ef925b4eee630dddb13848a061279949"
-			_get_repo feeds/${OMR_KERNEL}/luci ${OMR_OPENWRT_GIT}/openwrt/luci "12995312420bbe32d7327beac30e8b52243732b4"
-			_get_repo feeds/${OMR_KERNEL}/routing ${OMR_OPENWRT_GIT}/openwrt/routing "149ea45cc223597262415823bcdca3effc601bc2"
+			# Use OpenWRT main branch for 6.12 kernel - Updated to latest (November 2025)
+			_get_repo "$OMR_TARGET/${OMR_KERNEL}/source" ${OMR_OPENWRT_GIT}/openwrt/openwrt "9d2882f3c0c1827cedcd1e3fe6475e00dd6fa85c"
+			_get_repo feeds/${OMR_KERNEL}/packages ${OMR_OPENWRT_GIT}/openwrt/packages "e53d613de6b79cad579f5b69402d92549c6dc61b"
+			_get_repo feeds/${OMR_KERNEL}/luci ${OMR_OPENWRT_GIT}/openwrt/luci "fa319cfe95508d2b3662fcb73f0eb19a6c752087"
+			_get_repo feeds/${OMR_KERNEL}/routing ${OMR_OPENWRT_GIT}/openwrt/routing "0bf1ec3c3d9459ce8dc6fa7e1b6084518a0b5a55"
 		fi
 	elif [ "$OMR_OPENWRT" = "coolsnowwolfmix" ]; then
 		_get_repo "$OMR_TARGET/${OMR_KERNEL}/source" ${OMR_OPENWRT_GIT}/coolsnowwolf/lede.git "master"
@@ -232,11 +258,11 @@ fi
 if [ "$OMR_KERNEL" != "6.12" ]; then
 	if [ "$OMR_DIST" = "openmptcprouter" ]; then
 		cat > "$OMR_TARGET/${OMR_KERNEL}/source/package/system/opkg/files/customfeeds.conf" <<-EOF
-		src/gz openwrt_luci http://packages.openmptcprouter.com/${OMR_RELEASE}/${OMR_REAL_TARGET}/luci
-		src/gz openwrt_packages http://packages.openmptcprouter.com/${OMR_RELEASE}/${OMR_REAL_TARGET}/packages
-		src/gz openwrt_base http://packages.openmptcprouter.com/${OMR_RELEASE}/${OMR_REAL_TARGET}/base
-		src/gz openwrt_routing http://packages.openmptcprouter.com/${OMR_RELEASE}/${OMR_REAL_TARGET}/routing
-		src/gz openwrt_telephony http://packages.openmptcprouter.com/${OMR_RELEASE}/${OMR_REAL_TARGET}/telephony
+		src/gz openwrt_luci https://packages.openmptcprouter.com/${OMR_RELEASE}/${OMR_REAL_TARGET}/luci
+		src/gz openwrt_packages https://packages.openmptcprouter.com/${OMR_RELEASE}/${OMR_REAL_TARGET}/packages
+		src/gz openwrt_base https://packages.openmptcprouter.com/${OMR_RELEASE}/${OMR_REAL_TARGET}/base
+		src/gz openwrt_routing https://packages.openmptcprouter.com/${OMR_RELEASE}/${OMR_REAL_TARGET}/routing
+		src/gz openwrt_telephony https://packages.openmptcprouter.com/${OMR_RELEASE}/${OMR_REAL_TARGET}/telephony
 		EOF
 	elif [ -n "$OMR_PACKAGES_URL" ]; then
 		cat > "$OMR_TARGET/${OMR_KERNEL}/source/package/system/opkg/files/customfeeds.conf" <<-EOF
@@ -256,11 +282,11 @@ if [ "$OMR_KERNEL" != "6.12" ]; then
 	#	EOF
 		# Force use of opkg ipk packages
 		cat > "$OMR_TARGET/${OMR_KERNEL}/source/package/system/opkg/files/customfeeds.conf" <<-EOF
-		src/gz openwrt_luci http://downloads.openwrt.org/releases/packages-24.10/${OMR_REAL_TARGET}/luci
-		src/gz openwrt_packages http://downloads.openwrt.org/releases/packages-24.10/${OMR_REAL_TARGET}/packages
-		src/gz openwrt_base http://downloads.openwrt.org/releases/packages-24.10/${OMR_REAL_TARGET}/base
-		src/gz openwrt_routing http://downloads.openwrt.org/releases/packages-24.10/${OMR_REAL_TARGET}/routing
-		src/gz openwrt_telephony http://downloads.openwrt.org/releases/packages-24.10/${OMR_REAL_TARGET}/telephony
+		src/gz openwrt_luci https://downloads.openwrt.org/releases/packages-24.10/${OMR_REAL_TARGET}/luci
+		src/gz openwrt_packages https://downloads.openwrt.org/releases/packages-24.10/${OMR_REAL_TARGET}/packages
+		src/gz openwrt_base https://downloads.openwrt.org/releases/packages-24.10/${OMR_REAL_TARGET}/base
+		src/gz openwrt_routing https://downloads.openwrt.org/releases/packages-24.10/${OMR_REAL_TARGET}/routing
+		src/gz openwrt_telephony https://downloads.openwrt.org/releases/packages-24.10/${OMR_REAL_TARGET}/telephony
 		EOF
 	fi
 else
@@ -292,8 +318,8 @@ else
 
 fi
 
-if [ -f $OMR_TARGET_CONFIG ]; then
-	cat "$OMR_TARGET_CONFIG" config -> "$OMR_TARGET/${OMR_KERNEL}/source/.config" <<-EOF
+if [ -f "$OMR_TARGET_CONFIG" ]; then
+	cat "$OMR_TARGET_CONFIG" config > "$OMR_TARGET/${OMR_KERNEL}/source/.config" <<-EOF
 	CONFIG_IMAGEOPT=y
 	CONFIG_VERSIONOPT=y
 	CONFIG_VERSION_DIST="$OMR_DIST"
@@ -301,7 +327,7 @@ if [ -f $OMR_TARGET_CONFIG ]; then
 	CONFIG_VERSION_NUMBER="${OMR_RELEASE}-${OMR_KERNEL}"
 	EOF
 else
-	cat config -> "$OMR_TARGET/${OMR_KERNEL}/source/.config" <<-EOF
+	cat config > "$OMR_TARGET/${OMR_KERNEL}/source/.config" <<-EOF
 	CONFIG_IMAGEOPT=y
 	CONFIG_VERSIONOPT=y
 	CONFIG_VERSION_DIST="$OMR_DIST"
@@ -1105,6 +1131,27 @@ if [ ! -f "../../../$OMR_TARGET_CONFIG" ] || [ "$NOT_SUPPORTED" = "1" ]; then
 fi
 [ "$ONLY_PREPARE" = "yes" ] && exit 0
 echo "Building $OMR_DIST for the target $OMR_TARGET with kernel ${OMR_KERNEL}"
+
+# Determine number of parallel jobs
+if [ -n "$*" ]; then
+	# User provided make arguments, use them as-is
+	MAKE_ARGS="$@"
+else
+	# No arguments provided, enable parallel build with all available cores
+	NPROC=$(nproc 2>/dev/null || echo 1)
+	MAKE_ARGS="-j${NPROC}"
+	echo "Using ${NPROC} parallel jobs for compilation"
+fi
+
 make defconfig
-make IGNORE_ERRORS=m "$@"
+
+# Build with proper error handling (removed IGNORE_ERRORS for better error detection)
+if ! make ${MAKE_ARGS} V=s; then
+	echo "ERROR: Build failed with parallel jobs, retrying with single job for better error output..."
+	make -j1 V=s || {
+		echo "ERROR: Build failed. Check the output above for details."
+		exit 1
+	}
+fi
+
 echo "Done"
